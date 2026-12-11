@@ -9,7 +9,7 @@ ENV JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64
 ENV PATH="${JAVA_HOME}/bin:${PATH}"
 ENV USER=container
 ENV HOME=/home/container
-RUN java -version && javac -version && repo --version && useradd -m -d /home/container container
+RUN useradd -m -d /home/container container && java -version && javac -version && repo --version
 WORKDIR /home/container
 COPY --chmod=755 entrypoint.sh /entrypoint.sh
 USER container
