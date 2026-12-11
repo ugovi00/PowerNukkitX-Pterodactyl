@@ -1,0 +1,59 @@
+{
+  "_comment": "PTDL_v2 Egg. GHCR image must exist and be accessible to Wings.",
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-12-11T00:00:00+00:00",
+  "name": "PowerNukkitX Latest Stable",
+  "author": "community@example.invalid",
+  "description": "PowerNukkitX Bedrock server; checks latest stable GitHub Release at each start.",
+  "features": [],
+  "docker_images": {
+    "Custom Ubuntu 24.04 Java 25": "ghcr.io/ugovi00/powernukkitx-pterodactyl:latest"
+  },
+  "file_denylist": [],
+  "startup": "bash ./start.sh",
+  "config": {
+    "files": "{}",
+    "startup": "{}",
+    "logs": "{}",
+    "stop": "stop"
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/bash\nset -e\ncd /mnt/server\napt-get update\napt-get install -y --no-install-recommends curl jq ca-certificates\nrm -rf /var/lib/apt/lists/*\nREPO=\"${PNX_REPOSITORY:-PowerNukkitX/PowerNukkitX}\"\nAPI=\"https://api.github.com/repos/${REPO}/releases/latest\"\ntmp=\"$(mktemp)\"\ntrap 'rm -f \"$tmp\"' EXIT\ncurl -fsSL -H \"Accept: application/vnd.github+json\" \"$API\" -o \"$tmp\"\ntag=\"$(jq -er '.tag_name' \"$tmp\")\"\nurl=\"$(jq -r '[.assets[] | select(.name|ascii_downcase == \"powernukkitx.jar\") | .browser_download_url][0] // empty' \"$tmp\")\"\nif [ -z \"$url\" ]; then\n  url=\"$(jq -r '[.assets[] | select(.name|ascii_downcase|endswith(\".jar\")) | select(.name|ascii_downcase|contains(\"powernukkitx\")) | .browser_download_url][0] // empty' \"$tmp\")\"\nfi\nif [ -z \"$url\" ]; then\n  url=\"$(jq -r '[.assets[] | select(.name|ascii_downcase|endswith(\".jar\"))] | if length == 1 then .[0].browser_download_url else empty end' \"$tmp\")\"\nfi\nif [ -z \"$url\" ] || [ \"$url\" = null ]; then\n  echo \"ERROR: Cannot identify a unique PowerNukkitX JAR asset.\"\n  jq -r '.assets[].name' \"$tmp\"\n  exit 1\nfi\ncurl -fL --retry 3 \"$url\" -o powernukkitx.jar\nprintf '%s\\\\n' \"$tag\" > .powernukkitx-release\n\n# Create the startup script in the persistent server directory.\ncat > start.sh <<'STARTSCRIPT'\n#!/usr/bin/env bash\nset -Eeuo pipefail\ncd /home/container\n\nREPO=\"${PNX_REPOSITORY:-PowerNukkitX/PowerNukkitX}\"\nJAR_FILE=\"${SERVER_JARFILE:-powernukkitx.jar}\"\nAPI=\"https://api.github.com/repos/${REPO}/releases/latest\"\nVERSION_FILE=\".powernukkitx-release\"\n\necho \"[PNX] Checking latest stable GitHub Release...\"\njson_tmp=\"$(mktemp)\"\njar_tmp=\"$(mktemp --suffix=.jar)\"\ntrap 'rm -f \"$json_tmp\" \"$jar_tmp\"' EXIT\n\ncurl -fsSL -H \"Accept: application/vnd.github+json\" \"$API\" -o \"$json_tmp\"\ntag=\"$(jq -er '.tag_name' \"$json_tmp\")\"\n\nurl=\"$(jq -r '[.assets[] | select(.name|ascii_downcase == \"powernukkitx.jar\") | .browser_download_url][0] // empty' \"$json_tmp\")\"\nif [[ -z \"$url\" ]]; then\n  url=\"$(jq -r '[.assets[] | select(.name|ascii_downcase|endswith(\".jar\")) | select(.name|ascii_downcase|contains(\"powernukkitx\")) | .browser_download_url][0] // empty' \"$json_tmp\")\"\nfi\nif [[ -z \"$url\" ]]; then\n  url=\"$(jq -r '[.assets[] | select(.name|ascii_downcase|endswith(\".jar\"))] | if length == 1 then .[0].browser_download_url else empty end' \"$json_tmp\")\"\nfi\nif [[ -z \"$url\" || \"$url\" == \"null\" ]]; then\n  echo \"[PNX] ERROR: Could not identify an unambiguous JAR asset for ${tag}.\"\n  jq -r '.assets[].name' \"$json_tmp\"\n  exit 1\nfi\n\nold=\"\"\n[[ ! -f \"$VERSION_FILE\" ]] || old=\"$(cat \"$VERSION_FILE\")\"\nif [[ \"$old\" != \"$tag\" || ! -s \"$JAR_FILE\" ]]; then\n  echo \"[PNX] Updating ${old:-none} -> ${tag}\"\n  curl -fL --retry 3 --retry-delay 2 \"$url\" -o \"$jar_tmp\"\n  jar tf \"$jar_tmp\" >/dev/null\n  [[ ! -f \"$JAR_FILE\" ]] || cp -f \"$JAR_FILE\" \"${JAR_FILE}.previous\"\n  install -m 0644 \"$jar_tmp\" \"$JAR_FILE\"\n  printf '%s\\\\n' \"$tag\" > \"${VERSION_FILE}.tmp\"\n  mv -f \"${VERSION_FILE}.tmp\" \"$VERSION_FILE\"\nelse\n  echo \"[PNX] ${tag} already installed.\"\nfi\n\nMEMORY=\"${SERVER_MEMORY:-4096}\"\nJAVA_FLAGS=\"${JAVA_FLAGS:--XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200}\"\necho \"[PNX] Starting PowerNukkitX ${tag}\"\n# Intentional word splitting: JAVA_FLAGS contains multiple JVM options.\n# shellcheck disable=SC2086\nexec java ${JAVA_FLAGS} -Xms128M \"-Xmx${MEMORY}M\" -jar \"$JAR_FILE\"\nSTARTSCRIPT\nchmod 0755 start.sh\necho \"Installed PowerNukkitX ${tag}; start.sh created.\"\n",
+      "container": "ghcr.io/pterodactyl/installers:debian",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Server JAR File",
+      "description": "PowerNukkitX JAR filename.",
+      "env_variable": "SERVER_JARFILE",
+      "default_value": "powernukkitx.jar",
+      "user_viewable": false,
+      "user_editable": false,
+      "rules": "required|string|max:64"
+    },
+    {
+      "name": "Java Flags",
+      "description": "Additional JVM flags.",
+      "env_variable": "JAVA_FLAGS",
+      "default_value": "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:500"
+    },
+    {
+      "name": "PowerNukkitX Repository",
+      "description": "GitHub repository used for stable Releases.",
+      "env_variable": "PNX_REPOSITORY",
+      "default_value": "PowerNukkitX/PowerNukkitX",
+      "user_viewable": false,
+      "user_editable": false,
+      "rules": "required|string|regex:/^[A-Za-z0-9_.-]+\\\\/[A-Za-z0-9_.-]+$/"
+    }
+  ]
+}
